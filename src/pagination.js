@@ -30,10 +30,11 @@ export function createPagination(getMetrics, onPages) {
           const schedule = () => { clearTimeout(frame); clearTimeout(calibrationTimer); frame = setTimeout(measure, 25); };
           function decorationsFor(plan) {
             return plan.map(item => Decoration.widget(item.pos, () => {
-              const element = document.createElement('span');
+              const element = document.createElement(item.table ? 'tr' : 'span');
               element.className = 'page-break'; element.contentEditable = 'false';
               element.setAttribute('aria-hidden', 'true'); element.dataset.page = String(item.page);
               element.style.height = `${item.gap}px`;
+              if (item.table) { const cell = document.createElement('td'); cell.colSpan = item.columns; cell.style.cssText = 'padding:0;border:0;height:inherit;background:transparent'; element.append(cell); element.dataset.table = 'true'; }
               if (item.inline) element.dataset.inline = 'true';
               return element;
             }, { side: -1, key: `page-${item.pos}-${item.gap.toFixed(2)}`, ignoreSelection: true }));
@@ -73,7 +74,7 @@ export function createPagination(getMetrics, onPages) {
             const { height, margin, continuous } = getMetrics();
             if (continuous) {
               corrections.clear(); metricKey = '';
-              view.dom.querySelectorAll('.tableWrapper').forEach(element => { element.style.zoom = ''; });
+
               applyPlan([]); onPages(1); return;
             }
             const style = getComputedStyle(view.dom);
@@ -85,10 +86,10 @@ export function createPagination(getMetrics, onPages) {
             // Measure the natural flow, without the previous pagination spacers.
             view.dom.classList.add('measuring-pages');
             const origin = view.dom.getBoundingClientRect().top;
-            const addBreak = (pos, inline = false) => {
+            const addBreak = (pos, inline = false, table = false, columns = 1) => {
               const gap = Math.max(0, capacity - cursor) + margin * 2 + PAGE_GAP + (corrections.get(pos) || 0);
               const targetPage = page + 1;
-              plan.push({ pos, gap, inline, page: targetPage });
+              plan.push({ pos, gap, inline, table, columns, page: targetPage });
               page++; cursor = 0;
             };
             try {
@@ -102,17 +103,23 @@ export function createPagination(getMetrics, onPages) {
                 const element = view.nodeDOM(position);
                 if (!(element instanceof HTMLElement)) return;
                 let rect = element.getBoundingClientRect();
-                // A table taller than a full page is scaled as a unit so rows
-                // never disappear into a margin. Ordinary tables keep their size.
-                if (node.type.name === 'table') {
-                  element.style.zoom = '';
-                  rect = element.getBoundingClientRect();
-                  if (rect.height > capacity) {
-                    element.style.zoom = String(capacity / rect.height);
-                    rect = element.getBoundingClientRect();
-                  }
-                }
                 cursor += Math.max(0, rect.top - origin - previousBottom);
+                if (node.type.name === 'table' && rect.height > capacity) {
+                  let lastBottom = rect.top;
+                  node.forEach((row, offset) => {
+                    const rowPosition = position + 1 + offset;
+                    const rowElement = view.nodeDOM(rowPosition);
+                    if (!(rowElement instanceof HTMLElement)) return;
+                    const rowRect = rowElement.getBoundingClientRect();
+                    cursor += Math.max(0, rowRect.top - lastBottom);
+                    if (cursor > .5 && cursor + rowRect.height > capacity + .5) addBreak(rowPosition, false, true, row.childCount);
+                    cursor += rowRect.height;
+                    lastBottom = rowRect.bottom;
+                  });
+                  cursor += Math.max(0, rect.bottom - lastBottom);
+                  previousBottom = rect.bottom - origin;
+                  return;
+                }
                 const blockHeight = rect.height;
                 if (cursor + blockHeight > capacity + .5) {
                   if (node.isTextblock && node.content.size && blockHeight > capacity) {

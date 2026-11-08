@@ -4,6 +4,12 @@ import { mathMarkdown } from './math';
 
 marked.setOptions({ gfm: true, breaks: false });
 marked.use({ extensions: mathMarkdown });
+marked.use({ tokenizer: {
+  del(source) {
+    const match = /^~~(?!~)(?=\S)([\s\S]*?\S)~~(?!~)/.exec(source);
+    if (match) return { type: 'del', raw: match[0], text: match[1], tokens: this.lexer.inlineTokens(match[1]) };
+  },
+} });
 
 export function renderMarkdown(source, baseURL) {
   // YAML front matter is metadata, not a thematic break and Setext heading.

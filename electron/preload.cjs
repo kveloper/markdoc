@@ -1,5 +1,6 @@
 const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('markdoc', {
+  onFlush: callback => ipcRenderer.on('document:flush', (_event, id) => { callback(); ipcRenderer.send('document:flushed', id); }),
   initial: () => ipcRenderer.invoke('document:initial'),
   changed: text => ipcRenderer.send('document:changed', text),
   autosave: text => ipcRenderer.send('document:autosave', text),

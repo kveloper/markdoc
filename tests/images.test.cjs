@@ -32,11 +32,11 @@ test('image source dialog translates fully and preserves relative paths through 
   await expect(page.locator('.image-block img')).toBeVisible();
   assert.equal(await page.locator('.image-block img').evaluate(n => n.naturalWidth), 100);
   await menu('저장');
-  await expect.poll(() => fs.readFile(file, 'utf8')).toContain('src="./images/사진.png"');
+  await expect.poll(() => fs.readFile(file, 'utf8')).toContain('](<./images/사진.png>)');
   await menu('열기…'); await expect(page.locator('.image-block img')).toBeVisible();
   await page.locator('.tiptap').click(); await page.keyboard.press('Control+End'); await page.keyboard.press('Enter'); await page.keyboard.type('saved again');
   await menu('저장'); await expect.poll(() => fs.readFile(file, 'utf8')).toContain('saved again');
-  assert.ok((await fs.readFile(file, 'utf8')).includes('src="./images/사진.png"'));
+  assert.ok(decodeURI(await fs.readFile(file, 'utf8')).includes('](<./images/사진.png>)'));
   await assert.rejects(page.evaluate(() => window.markdoc.action('relative-image', { path: 'C:/images/test.png' })), /상대경로/);
  } finally { if (app) await app.close(); await fs.rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });

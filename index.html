@@ -11,6 +11,7 @@
     <button data-action="explorer" data-icon="folder" aria-label="파일 탐색기 열기/닫기" title="파일 탐색기 열기/닫기"></button>
     <button class="dropdown-button" data-menu="0" data-icon="save" aria-label="저장" title="저장" aria-haspopup="menu"></button>
     <button class="dropdown-button" data-menu="2" data-icon="settings" aria-label="설정" title="설정" aria-haspopup="menu"></button>
+    <button id="search-toggle" data-icon="search" aria-label="검색" title="검색" aria-expanded="false" aria-controls="search-bar"></button>
     <button data-action="undo" data-icon="undo" aria-label="되돌리기" title="되돌리기"></button>
     <button data-action="redo" data-icon="redo" aria-label="다시 실행" title="다시 실행"></button>
     <span class="separator"></span>
@@ -30,6 +31,11 @@
     <label class="icon-select" data-icon="paper" title="용지"><select id="paper" aria-label="용지"><option>A4</option><option>Letter</option><option value="none">용지 없음</option></select></label>
     <button data-action="typography" data-icon="font" aria-label="글자 크기·행간" title="글자 크기·행간"></button>
   </header>
+  <div id="search-bar" role="search" hidden>
+    <label for="search-input" data-i18n="검색">검색</label><input id="search-input" type="text" aria-label="검색" autocomplete="off" spellcheck="false">
+    <span id="search-count" role="status" aria-live="polite"></span>
+    <button id="search-previous" data-i18n="이전">이전</button><button id="search-next" data-i18n="다음">다음</button><button id="search-close" data-i18n="닫기">닫기</button>
+  </div>
   <main id="workspace">
     <aside id="explorer" aria-label="파일 탐색기">
       <div class="explorer-actions"><button id="choose-folder">폴더 열기</button><button id="refresh-files">새로고침</button></div>

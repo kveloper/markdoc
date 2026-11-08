@@ -9,6 +9,22 @@ const localizeMenu = entries => entries.map(entry => ({ ...entry, ...(entry.labe
 
 app.setName('Markdoc');
 if (process.env.MARKDOC_TEST_USER_DATA) app.setPath('userData', path.resolve(process.env.MARKDOC_TEST_USER_DATA));
+const primaryInstance = app.requestSingleInstanceLock();
+if (!primaryInstance) app.quit();
+let startupComplete = false;
+const pendingFiles = [];
+const argumentFile = (args, cwd = process.cwd()) => {
+  const file = args.find(arg => /\.(md|markdown)$/i.test(arg));
+  return file ? path.resolve(cwd, file) : null;
+};
+app.on('second-instance', (_event, argv, cwd) => {
+  if (window) { if (window.isMinimized()) window.restore(); window.show(); window.focus(); }
+  const file = argumentFile(argv.slice(app.isPackaged ? 1 : 2), cwd);
+  if (file) {
+    if (startupComplete) enqueue(() => open(file)).catch(() => {});
+    else pendingFiles.push(file);
+  }
+});
 const ROOT = path.resolve(__dirname, '..');
 let window, settingsPath, recoveryPath;
 let prefs = preferences();
@@ -39,7 +55,21 @@ function remember(file) {
   buildMenu();
   return persist();
 }
+let flushSequence = 0;
+async function flushDocument() {
+  const id = ++flushSequence;
+  await new Promise((resolve, reject) => {
+    const listener = (event, reply) => {
+      if (!isMain(event) || reply !== id) return;
+      clearTimeout(timer); ipcMain.removeListener('document:flushed', listener); resolve();
+    };
+    const timer = setTimeout(() => { ipcMain.removeListener('document:flushed', listener); reject(new Error('Editor synchronization timed out')); }, 10000);
+    ipcMain.on('document:flushed', listener);
+    window.webContents.send('document:flush', id);
+  });
+}
 async function save(as = false, automatic = false) {
+  await flushDocument();
   let target = document.path;
   if (as || !target) {
     const result = await dialog.showSaveDialog(window, { title: t('Markdown 저장'), defaultPath: target || t('제목 없음.md'), filters: [{ name: 'Markdown', extensions: ['md', 'markdown'] }] });
@@ -57,6 +87,7 @@ async function save(as = false, automatic = false) {
   return true;
 }
 async function confirmChanges() {
+  await flushDocument();
   if (!dirty()) return true;
   const { response } = await dialog.showMessageBox(window, { type: 'question', title: t('변경 내용'), message: t('변경 내용을 저장할까요?'), buttons: ['저장', '저장하지 않음', '취소'].map(key => t(key)), defaultId: 0, cancelId: 2 });
   if (response === 2) return false;
@@ -69,7 +100,7 @@ async function open(file) {
     if (result.canceled) return;
     file = result.filePaths[0];
   }
-  if (!/\.md$/i.test(file)) throw new Error(t('.md 파일만 편집기에서 열 수 있습니다.'));
+  if (!/\.(md|markdown)$/i.test(file)) throw new Error(t('.md 파일만 편집기에서 열 수 있습니다.'));
   const text = (await fs.readFile(file, 'utf8')).replace(/^\uFEFF/, '');
   document = { text, path: path.resolve(file), savedText: text };
   await remember(document.path);
@@ -183,8 +214,9 @@ async function explorerPath(candidate) {
   if (relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative)) throw new Error(t('선택한 탐색기 폴더 밖에는 접근할 수 없습니다.'));
   return target;
 }
-ipcMain.handle('document:initial', event => {
+ipcMain.handle('document:initial', async event => {
   if (!isMain(event)) throw new Error(t('잘못된 요청입니다.'));
+  await flushDocument();
   return snapshot();
 });
 ipcMain.on('document:changed', (event, text) => {
@@ -240,7 +272,7 @@ ipcMain.handle('document:action', (event, name, payload) => {
     if (name === 'open-explorer-file') {
       if (typeof payload?.path !== 'string') throw new Error(t('파일 경로가 없습니다.'));
       const file = await explorerPath(payload.path);
-      if (!/\.md$/i.test(file)) throw new Error(t('.md 파일만 열 수 있습니다.'));
+      if (!/\.(md|markdown)$/i.test(file)) throw new Error(t('.md 파일만 열 수 있습니다.'));
       return open(file);
     }
     if (['pdf', 'print'].includes(name)) return printDocument(name, payload?.html);
@@ -288,8 +320,10 @@ async function createWindow() {
     const { response } = await dialog.showMessageBox(window, { message: t('저장하지 않은 문서의 자동 저장 사본을 복구할까요?'), buttons: ['복구', '건너뛰기'].map(key => t(key)), defaultId: 0, cancelId: 1 });
     if (response === 0) { document = { text: recovery, path: null, savedText: '' }; window.webContents.send('document:load', snapshot()); title(); }
   } catch { /* no recovery */ }
-  const input = process.argv.slice(app.isPackaged ? 1 : 2).find(arg => /\.(md|markdown)$/i.test(arg));
-  if (input) await open(path.resolve(input));
+  const input = argumentFile(process.argv.slice(app.isPackaged ? 1 : 2));
+  if (input) await open(input);
+  startupComplete = true;
+  for (const file of pendingFiles.splice(0)) enqueue(() => open(file)).catch(() => {});
 }
-app.whenReady().then(createWindow).catch(error => { dialog.showErrorBox(t('Markdoc 시작 실패'), error.message); app.quit(); });
+if (primaryInstance) app.whenReady().then(createWindow).catch(error => { dialog.showErrorBox(t('Markdoc 시작 실패'), error.message); app.quit(); });
 app.on('window-all-closed', () => app.quit());

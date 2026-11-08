@@ -30,6 +30,18 @@ test('WYSIWYG pages, Markdown roundtrip, explorer, counts, typography, image res
   await expect(page.locator('.tiptap h1')).toHaveText('제목 Heading');await expect(page.locator('.tiptap strong')).toHaveText('Bold');
   assert.ok(!(await page.locator('.tiptap').innerText()).includes('**'));
   assert.equal(await page.locator('#preview-pane').count(),0);
+  await open('~single~ ~~double~~');
+  await expect(page.locator('.tiptap s')).toHaveText('double');
+  await expect(page.locator('.tiptap')).toContainText('~single~');
+  await open('');await page.locator('.tiptap').click();
+  await page.keyboard.type('~single~');
+  await expect(page.locator('.tiptap s')).toHaveCount(0);
+  await page.keyboard.type(' ~~double~~');
+  await expect(page.locator('.tiptap s')).toHaveText('double');
+  assert.equal((await page.evaluate(()=>window.markdoc.initial())).text, '~single~ ~~double~~');
+  await open('');await click('strike');await page.keyboard.type('toolbar');await click('strike');
+  await expect(page.locator('.tiptap s')).toHaveText('toolbar');
+  assert.equal((await page.evaluate(()=>window.markdoc.initial())).text, '~~toolbar~~');
   await open('');await page.locator('.tiptap').click();await page.keyboard.type('# ');await page.keyboard.insertText('입력한 제목');
   await expect(page.locator('.tiptap h1')).toHaveText('입력한 제목');
   await page.keyboard.press('Enter');await click('bold');await page.keyboard.insertText('굵은 글씨');await click('bold');

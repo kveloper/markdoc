@@ -12,6 +12,7 @@ import { resizableImage } from './image';
 import { MathFormula, setupMathDialog, renderFormula } from './math';
 import './style.css';
 import translations from '../locales.json';
+import { documentSearch, setupSearch } from './search';
 
 const toolbarIcons = import.meta.glob('../data/icon_*/*.png', { eager: true, query: '?url', import: 'default' });
 for (const control of document.querySelectorAll('#toolbar [data-icon]')) {
@@ -76,6 +77,7 @@ const sheets = document.querySelector('#page-sheets');
 const pageMasks = document.querySelector('#page-masks');
 const turndown = new TurndownService({ headingStyle: 'atx', codeBlockStyle: 'fenced', emDelimiter: '*', bulletListMarker: '-' });
 turndown.use(gfm);
+turndown.addRule('strikethrough', { filter: ['del', 's', 'strike'], replacement: content => `~~${content}~~` });
 turndown.addRule('math-formula', {
   filter: node => node.getAttribute('data-type') === 'mathFormula',
   replacement: (_content, node) => node.getAttribute('data-display') === 'false' ? `$${node.getAttribute('data-tex')}$` : `\n\n$$\n${node.getAttribute('data-tex')}\n$$\n\n`,
@@ -86,12 +88,34 @@ turndown.addRule('front-matter', {
 });
 turndown.addRule('underline', { filter: ['u', 'ins'], replacement: content => `<u>${content}</u>` });
 turndown.addRule('image-dimensions', { filter: 'img', replacement: (_content, node) => {
+  const src = node.getAttribute('data-markdown-src') || node.getAttribute('src') || '';
+  if (!node.hasAttribute('width') && !node.hasAttribute('height')) {
+    const alt = (node.getAttribute('alt') || '').replace(/[\\[\]]/g, '\\$&');
+    const title = node.getAttribute('title');
+    return `![${alt}](<${src.replaceAll('>', '%3E')}>${title ? ' "' + title.replaceAll('"', '&quot;') + '"' : ''})`;
+  }
   const escape = text => String(text || '').replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;');
   return '\n\n<img ' + ['src', 'alt', 'title', 'width', 'height'].filter(key => node.hasAttribute(key)).map(key => `${key}="${escape(key === 'src' ? node.getAttribute('data-markdown-src') || node.getAttribute(key) : node.getAttribute(key))}"`).join(' ') + ' />\n\n';
 } });
 turndown.addRule('tasks', { filter: node => node.nodeName === 'LI' && node.getAttribute('data-type') === 'taskItem', replacement: (content, node) => `- [${node.getAttribute('data-checked') === 'true' ? 'x' : ' '}] ${content.trim()}\n` });
 const markdown = () => turndown.turndown(editor.getHTML());
 
+let changeTimer, statisticsTimer, pendingChange = false;
+function flushChanges() {
+  clearTimeout(changeTimer);
+  if (pendingChange) { api.changed(markdown()); pendingChange = false; }
+}
+function scheduleChanges() {
+  clearTimeout(changeTimer);
+  changeTimer = setTimeout(() => {
+    if (editor.view.composing) { scheduleChanges(); return; }
+    flushChanges(); updateStatistics();
+  }, 400);
+}
+function scheduleStatistics() {
+  clearTimeout(statisticsTimer);
+  statisticsTimer = setTimeout(updateStatistics, 400);
+}
 function updateStatistics() {
   const text = editor.state.doc.textBetween(0, editor.state.doc.content.size, '\n', '').replaceAll('\n', '');
   const characters = [...new Intl.Segmenter('ko', { granularity: 'grapheme' }).segment(text)].length;
@@ -104,7 +128,7 @@ function drawPages(count) {
   if (prefs.paper === 'none') {
     surface.style.minHeight = `${page.height}px`;
     sheets.replaceChildren(); pageMasks.replaceChildren();
-    if (editor) updateStatistics();
+    if (editor) scheduleStatistics();
     return;
   }
   const height = count * page.height + (count - 1) * PAGE_GAP;
@@ -124,12 +148,12 @@ function drawPages(count) {
     mask.style.top = `${(index + 1) * page.height + index * PAGE_GAP - page.margin}px`;
     mask.style.height = `${page.margin * 2 + PAGE_GAP}px`;
   });
-  if (editor) updateStatistics();
+  if (editor) scheduleStatistics();
 }
 const editor = new Editor({
   element: document.querySelector('#editor'),
   extensions: [
-    MathFormula,
+    MathFormula, documentSearch(),
     Extension.create({
       name: 'automaticArrow',
       addInputRules() {
@@ -168,10 +192,12 @@ const editor = new Editor({
       return false;
     },
   },
-  onUpdate() { if (!loading) { hasEdits = true; api.changed(markdown()); updateStatistics(); } },
+  onUpdate() { if (!loading) { hasEdits = true; pendingChange = true; scheduleChanges(); } },
   onSelectionUpdate() { updateToolbar(); },
 });
+api.onFlush(flushChanges);
 const mathDialog = setupMathDialog(editor, modal, t);
+setupSearch(editor, t);
 setInterval(() => { if (prefs.autosave && hasEdits && !editor.view.composing) api.autosave(markdown()); }, 30000);
 
 function paginate() { editor.view.dom.dispatchEvent(new Event('paginate')); }
@@ -195,6 +221,7 @@ async function loadDocument(data) {
   currentPath = data.path;
   baseURL = data.baseURL || baseURL;
   if (!data.metadataOnly) {
+    clearTimeout(changeTimer); pendingChange = false;
     hasEdits = false;
     loading = true;
     // Recreate state to avoid undoing into a different file.
@@ -261,9 +288,7 @@ async function command(name) {
       if (!['absolute', 'relative'].includes(choice)) return;
       const image = await api.action(choice === 'absolute' ? 'pick-image' : 'relative-image', { path: document.querySelector('#image-relative').value });
       if (image) {
-        const page = paperMetrics(prefs.paper), ratio = image.width / image.height;
-        const width = Math.min(image.width, page.width - page.margin * 2, (page.continuous ? Infinity : page.height - page.margin * 2 - 12) * ratio);
-        editor.chain().focus().setImage({ src: image.src, markdownSrc: image.markdownSrc || null, width: Math.round(width), height: Math.round(width / ratio) }).run();
+        editor.chain().focus().setImage({ src: image.src, markdownSrc: image.markdownSrc || null, }).run();
       }
     } else if (name === 'link') {
       document.querySelector('#link-url').value = editor.getAttributes('link').href || '';
