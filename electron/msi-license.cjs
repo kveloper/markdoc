@@ -20,9 +20,20 @@ module.exports = async function addMsiLicense(projectFile) {
   await fs.writeFile(rtfPath, toRtf(license), 'ascii');
   let project = await fs.readFile(projectFile, 'utf8');
   function replaceRequired(before, after) {
-    if (!project.includes(before)) throw new Error('MSI license hook: installer template changed; review agreement navigation');
+    if (!project.includes(before)) throw new Error(`MSI template changed, missing: ${before}`);
     project = project.replace(before, after);
   }
+  // VersionNT cannot distinguish Windows 10 from 11. Read the actual client build and native architecture.
+  replaceRequired(
+    '<Condition Message="Windows 7 and above is required"><![CDATA[Installed OR VersionNT >= 601]]></Condition>',
+    String.raw`<Property Id="MARKDOC_BUILD">
+      <RegistrySearch Id="WindowsBuildNumber" Root="HKLM" Key="SOFTWARE\Microsoft\Windows NT\CurrentVersion" Name="CurrentBuildNumber" Type="raw" Win64="yes"/>
+    </Property>
+    <Property Id="MARKDOC_ARCH">
+      <RegistrySearch Id="NativeArchitecture" Root="HKLM" Key="SYSTEM\CurrentControlSet\Control\Session Manager\Environment" Name="PROCESSOR_ARCHITECTURE" Type="raw" Win64="yes"/>
+    </Property>
+    <Condition Message="Markdoc requires Windows 11 (x64)."><![CDATA[Installed OR (MsiNTProductType = 1 AND MARKDOC_BUILD >= 22000 AND MARKDOC_ARCH = "AMD64")]]></Condition>`,
+  );
   const xmlPath = rtfPath.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;');
   replaceRequired('<UIRef Id="WixUI_InstallDir"/>', `<WixVariable Id="WixUILicenseRtf" Value="${xmlPath}"/>\n      <UIRef Id="WixUI_InstallDir"/>`);
   replaceRequired(

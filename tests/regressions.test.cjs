@@ -26,8 +26,10 @@ test('long tables retain readable rows, plain images stay Markdown, and immediat
   await expect.poll(() => fs.readFile(file, 'utf8')).toContain('immediate');
   const saved = await fs.readFile(file, 'utf8'); assert.match(saved, /!\[description\]\(<image.png>\)/); assert.doesNotMatch(saved, /<img/);
   const second = path.join(folder, 'second.md'); await fs.writeFile(second, '# Forwarded');
+  const forwarded = app.waitForEvent('window', { timeout: 15000 });
   const exit = await new Promise((resolve, reject) => { const child = require('node:child_process').spawn(require('electron'), [path.resolve(__dirname, '..'), second], {env, windowsHide:true}); child.on('error', reject); child.on('exit', resolve); });
   assert.equal(exit, 0);
-  await expect(page.locator('.tiptap h1')).toHaveText('Forwarded');
+  await expect((await forwarded).locator('.tiptap h1')).toHaveText('Forwarded');
+  await expect(page.locator('.tiptap h1')).toHaveText('Regression immediate');
  } finally { if (app) await app.close(); await fs.rm(folder, {recursive:true,force:true,maxRetries:10,retryDelay:100}); }
 });

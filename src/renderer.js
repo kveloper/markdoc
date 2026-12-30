@@ -67,7 +67,7 @@ for (const button of document.querySelectorAll('[data-menu]')) {
 document.addEventListener('keydown', event => {
   if ((event.ctrlKey || event.metaKey) && !event.altKey) {
     const key = event.key.toLowerCase();
-    const name = key === 's' ? (event.shiftKey ? 'save-as' : 'save') : !event.shiftKey ? { n: 'new', o: 'open', p: 'print' }[key] : null;
+    const name = event.shiftKey ? { s: 'save-as', o: 'open-window' }[key] : { n: 'new', o: 'open', p: 'print', s: 'save' }[key];
     if (name) { event.preventDefault(); api.action('file-command', { name }).catch(error => { status.textContent = error.message; }); return; }
   }
   if (event.key === 'F10' && !event.shiftKey) { event.preventDefault(); document.querySelector('[data-menu="0"]').focus(); }
@@ -330,7 +330,7 @@ async function listDirectory(target, container) {
       });
       row.append(button, children);
     } else {
-      button.addEventListener('click', () => api.action('open-explorer-file', { path: entry.path }).catch(error => { status.textContent = error.message; }));
+      button.addEventListener('click', event => api.action('open-explorer-file', { path: entry.path, newWindow: event.ctrlKey || event.metaKey }).catch(error => { status.textContent = error.message; }));
       row.append(button);
     }
     container.append(row);

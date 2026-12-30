@@ -11,7 +11,8 @@
     "start": "npm run build && electron .",
     "test": "npm run build && node --test tests/*.test.cjs",
     "pack": "npm run build && electron-builder --dir",
-    "dist": "npm run build && electron-builder --win msi",
+    "dist": "npm run build && electron-builder --win msi --x64 --publish never",
+    "dist:release": "npm run build && electron-builder --win msi portable --x64 --publish never",
     "dist:installer": "npm run build && electron-builder --win msi",
     "dist:nsis": "npm run build && electron-builder --win nsis"
   },
@@ -36,6 +37,9 @@
       "target": ["msi"]
     },
     "msiProjectCreated": "electron/msi-license.cjs",
+    "portable": {
+      "artifactName": "${productName}-${version}-portable-${arch}.${ext}"
+    },
     "msi": {
       "artifactName": "${productName}-${version}-setup-${arch}.${ext}",
       "oneClick": false,

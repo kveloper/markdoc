@@ -10,6 +10,18 @@ Made with GPT-6.1 Sol.
 
 Bunch of bugs.
 
+## Working with multiple windows
+
+Use `Ctrl+N` for a blank window or `Ctrl+Shift+O` to open a file in a new window. You can also Ctrl-click a file in the sidebar. `Ctrl+O` opens the first selected file in the current window and any additional files in separate windows. `Ctrl+W` closes the current window.
+
+## Windows 11 x64 releases
+
+Download the portable EXE or MSI installer from [Releases](https://github.com/kveloper/markdoc/releases/latest).
+
+Each branch push publishes a release for the pushed commit. Tag pushes and branch deletions are ignored. The workflow takes the highest numeric `vN` tag and adds one. After `v6`, the next release is **Version 7** (`v7`) with application version `1.0.7`.
+
+To build both files locally without publishing, run `npm ci` and then `npm run dist:release -- --config.extraMetadata.version=1.0.7`. The files are written to `release/`.
+
 # Font License
 
 ```

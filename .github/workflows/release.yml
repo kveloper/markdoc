@@ -1,0 +1,77 @@
+name: Publish Windows 11 x64 release
+
+on:
+  push:
+    branches: ['**']
+
+permissions:
+  contents: write
+
+# Read the tags only after the preceding push has finished publishing.
+concurrency:
+  group: markdoc-windows-release
+  queue: max
+
+jobs:
+  release:
+    if: ${{ !github.event.deleted }}
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Select next Version number
+        id: version
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ($env:GITHUB_RUN_ATTEMPT -gt 1) {
+            $notes = gh api --paginate "repos/$env:GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.draft == false) | .body'
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            if ($notes -contains "<!-- run:$env:GITHUB_RUN_ID -->") {
+              Write-Host "Already published this push."
+              exit 0
+            }
+          }
+          $tags = git tag --list 'v*'
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $latest = 6
+          foreach ($tag in $tags) {
+            if ($tag -cmatch '^v([0-9]+)$') {
+              $latest = [Math]::Max($latest, [int]$Matches[1])
+            }
+          }
+          "number=$($latest + 1)" >> $env:GITHUB_OUTPUT
+
+      - uses: actions/setup-node@v6
+        if: steps.version.outputs.number
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Build MSI and portable executable
+        if: steps.version.outputs.number
+        shell: pwsh
+        run: |
+          npm ci
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npm run dist:release -- --config.extraMetadata.version=1.0.${{ steps.version.outputs.number }}
+
+      - name: Publish both assets for the pushed commit
+        if: steps.version.outputs.number
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ steps.version.outputs.number }}
+        run: |
+          $tag = "v$env:NUMBER"
+          $installer = "release/Markdoc-1.0.$env:NUMBER-setup-x64.msi"
+          $portable = "release/Markdoc-1.0.$env:NUMBER-portable-x64.exe"
+          foreach ($file in @($installer, $portable)) {
+            if (!(Get-Item -LiteralPath $file).Length) { throw "Empty artifact: $file" }
+          }
+          $notes = "Windows 11 x64 only. Choose the portable EXE or the MSI installer.`n`n<!-- run:$env:GITHUB_RUN_ID -->"
+          gh release create $tag $installer $portable --target $env:GITHUB_SHA --title "Version $env:NUMBER" --notes $notes --latest
