@@ -50,7 +50,7 @@ test('toolbar dropdowns preserve selection and toggle code; theme icons load', {
    assert.ok((await icons.evaluateAll(nodes => nodes.map(n => n.className))).every(name => name.includes(dark ? 'icon-dark' : 'icon-light')));
   }
   assert.deepEqual(await page.locator('#toolbar>button').evaluateAll(nodes => nodes.slice(0, 6).map(n => n.dataset.action || n.dataset.icon)), ['explorer', 'save', 'settings', 'search', 'undo', 'redo']);
-  await page.selectOption('#paper', 'none');
+  await expect(page.locator('#paper')).toHaveCount(0);
   assert.equal(await page.locator('#document-surface').evaluate(n => getComputedStyle(n).backgroundColor), 'rgb(36, 36, 36)');
  } finally {
   if (app) await app.close();

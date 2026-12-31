@@ -1,7 +1,7 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
-const defaults = Object.freeze({ dark: false, autosave: true, livePreview: true, previewPosition: 'right', paper: 'A4', recent: [] });
+const defaults = Object.freeze({ dark: false, autosave: true, livePreview: true, previewPosition: 'right', recent: [] });
 const typographyDefaults = Object.freeze({ body: 12, h1: 26, h2: 22, h3: 19, h4: 17, h5: 15, h6: 13, lineHeight: 1.7 });
 function typography(input = {}) {
   const result = {};
@@ -19,7 +19,6 @@ function preferences(input = {}) {
     autosave: typeof input.autosave === 'boolean' ? input.autosave : defaults.autosave,
     livePreview: typeof (input.livePreview ?? input.live_preview) === 'boolean' ? (input.livePreview ?? input.live_preview) : true,
     previewPosition: ['left', 'right', 'top', 'bottom'].includes(position) ? position : 'right',
-    paper: ['Letter', 'none'].includes(input.paper) ? input.paper : 'A4',
     language: input.language === 'en' ? 'en' : 'ko',
     explorerVisible: input.explorerVisible !== false,
     explorerRoot: typeof input.explorerRoot === 'string' ? input.explorerRoot : null,

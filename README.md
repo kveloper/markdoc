@@ -14,6 +14,14 @@ Bunch of bugs.
 
 Use `Ctrl+N` for a blank window or `Ctrl+Shift+O` to open a file in a new window. You can also Ctrl-click a file in the sidebar. `Ctrl+O` opens the first selected file in the current window and any additional files in separate windows. `Ctrl+W` closes the current window.
 
+## Printing and PDF export
+
+The editor uses a continuous A4-width surface. Choose **Print** (Ctrl+P) or **Export PDF** to preview the document on A4 or Letter paper. Use the arrows to change pages and the zoom menu to inspect details. Printing opens the previewed PDF in your default PDF app.
+
+Choose a body font, text color, size (8–72 pt) and line spacing (1–3×). Each heading level (H1–H6) has its own font, size, color and leading icon. Body spacing leaves heading spacing unchanged.
+
+**Save theme** stores the paper size, body and heading styles, and embedded PNG icons in a `.mdtheme` file. **Load theme** restores them without the original images. Older themes use the editor's current body size and line spacing for any missing values. Custom fonts must be installed on the destination computer. **Restore defaults** selects A4, the editor's sizes and spacing, and black Pretendard text without icons. Output settings leave the Markdown unchanged.
+
 ## Windows 11 x64 releases
 
 Download the portable EXE or MSI installer from [Releases](https://github.com/kveloper/markdoc/releases/latest).

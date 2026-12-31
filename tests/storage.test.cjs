@@ -6,12 +6,12 @@ const path = require('node:path');
 const { preferences, atomicWrite } = require('../electron/storage.cjs');
 
 test('Python settings migration and invalid settings normalization', () => {
-  assert.equal(preferences({ paper: 'none' }).paper, 'none');
+  assert.equal(preferences({ paper: 'Letter' }).paper, undefined);
   assert.equal(preferences({ language: 'en' }).language, 'en');
   assert.equal(preferences({ language: 'invalid' }).language, 'ko');
   assert.equal(preferences({ live_preview: false, preview_position: 'top' }).livePreview, false);
   assert.equal(preferences({ preview_position: 'top' }).previewPosition, 'top');
-  assert.equal(preferences({ previewPosition: 'invalid', paper: 'invalid' }).paper, 'A4');
+  assert.equal(preferences({ previewPosition: 'invalid', paper: 'invalid' }).paper, undefined);
   assert.deepEqual(preferences({ recent: ['a.md', 42, 'a.md', 'b.md'] }).recent, ['a.md', 'b.md']);
 });
 test('atomic save replaces an existing UTF-8 document without leaving temporary files', async () => {

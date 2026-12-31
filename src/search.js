@@ -91,7 +91,7 @@ export function setupSearch(editor, t) {
     if (event.key === 'Escape') { event.preventDefault(); close(); }
   });
   document.addEventListener('keydown', event => {
-    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f') { event.preventDefault(); open(); }
+    if (!document.querySelector('dialog[open]') && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f') { event.preventDefault(); open(); }
   });
   editor.on('transaction', refresh);
   editor.view.dom.addEventListener('ui-language', refresh);

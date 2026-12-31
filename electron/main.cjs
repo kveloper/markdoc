@@ -4,6 +4,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { preferences, atomicWrite } = require('./storage.cjs');
+const { generatePDF, outputPDF, themeAction } = require('./print.cjs');
 const translations = require('../locales.json');
 const t = (key, values = {}) => (translations[prefs.language]?.[key] || key).replace(/\{(\w+)\}/g, (match, name) => values[name] ?? match);
 const localizeMenu = entries => entries.map(entry => ({ ...entry, ...(entry.label ? { label: t(entry.label) } : {}), ...(entry.submenu ? { submenu: localizeMenu(entry.submenu) } : {}) }));
@@ -55,7 +56,7 @@ async function createWindow(input, recovery) {
   let document = { text: '', path: null, savedText: '' };
   let queue = Promise.resolve();
   let busy = false, closing = false;
-  const printWindows = new Set();
+  let preview, previewId = 0;
   const dirty = () => document.text !== document.savedText;
   const notify = message => window?.webContents.send('status:update', message);
   const snapshot = () => ({ text: document.text, path: document.path, baseURL: pathToFileURL((document.path ? path.dirname(document.path) : ROOT) + path.sep).href, dirty: dirty(), preferences: prefs });
@@ -162,7 +163,6 @@ async function createWindow(input, recovery) {
         { type: 'separator' },
         { label: 'PDF로 저장…', click: command('pdf') },
         { label: '인쇄…', accelerator: 'CmdOrCtrl+P', click: command('print') },
-        { label: '인쇄 용지', submenu: ['A4', 'Letter', 'none'].map(paper => ({ label: paper === 'none' ? '용지 없음' : paper, type: 'radio', checked: prefs.paper === paper, click: () => updatePreference('paper', paper) })) },
         { type: 'separator' }, { label: '창 닫기', accelerator: 'CmdOrCtrl+W', click: () => window.close() },
       ] },
       { label: '편집', submenu: [
@@ -186,54 +186,12 @@ async function createWindow(input, recovery) {
   function secureWindow(target) {
     target.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     target.webContents.on('will-navigate', event => event.preventDefault());
-    target.webContents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
-  }
-  async function printDocument(mode, markup) {
-    if (typeof markup !== 'string' || markup.length > 25_000_000) throw new Error(t('인쇄 문서가 너무 큽니다.'));
-    let target;
-    if (mode === 'pdf') {
-      const result = await dialog.showSaveDialog(window, { defaultPath: `${document.path ? path.basename(document.path, path.extname(document.path)) : 'Untitled'}.pdf`, filters: [{ name: 'PDF', extensions: ['pdf'] }] });
-      if (result.canceled) return;
-      target = result.filePath;
-    }
-    const fontURL = name => pathToFileURL(path.join(ROOT, 'data', 'fonts', name)).href;
-    const css = await fs.readFile(path.join(ROOT, 'dist', 'print.css'), 'utf8');
-    const mathCSS = (await fs.readFile(path.join(ROOT, 'dist', 'katex', 'katex.min.css'), 'utf8')).replace(/url\(fonts\//g, `url(${pathToFileURL(path.join(ROOT, 'dist', 'katex', 'fonts')).href}/`);
-    const page = `<!doctype html><html lang="${prefs.language}"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; font-src file:; img-src file: https: data:; script-src 'none'; object-src 'none'; base-uri 'none'"><title>Markdoc ${t('인쇄 문서')}</title><style>
-      @font-face{font-family:PrintFace;src:url('${fontURL('Pretendard-Medium.otf')}');font-weight:400}
-      @font-face{font-family:PrintFace;src:url('${fontURL('Pretendard-Bold.otf')}');font-weight:700}
-      @font-face{font-family:CodeFace;src:url('${fontURL('D2Coding-Ver1.4.0-20261003.ttf')}');font-weight:400;font-style:normal}
-      ${css} ${mathCSS} ${typographyCSS(prefs.typography)} @page{size:${prefs.paper === 'none' ? 'A4' : prefs.paper};margin:20mm}
-    </style></head><body><article class="markdown-body">${markup}</article></body></html>`;
-    const temporary = path.join(app.getPath('userData'), `print-${Date.now()}-${Math.random().toString(16).slice(2)}.html`);
-    await fs.writeFile(temporary, page, 'utf8');
-    const printWindow = new BrowserWindow({ show: false, width: 960, height: 850, title: `${t('인쇄 문서')} — ${prefs.paper}`, icon: path.join(ROOT, 'data', 'icon.ico'), webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } });
-    printWindows.add(printWindow); secureWindow(printWindow);
-    printWindow.on('closed', () => { printWindows.delete(printWindow); fs.rm(temporary, { force: true }).catch(() => {}); });
-    const options = { printBackground: true, pageSize: prefs.paper === 'none' ? 'A4' : prefs.paper };
-    try {
-      await printWindow.loadFile(temporary);
-      await printWindow.webContents.executeJavaScript(`Promise.all([document.fonts.ready, ...Array.from(document.images, image => image.complete ? Promise.resolve() : new Promise(resolve => { image.onload = image.onerror = resolve; setTimeout(resolve, 8000); }))])`);
-      if (mode === 'pdf') {
-        await fs.writeFile(target, await printWindow.webContents.printToPDF({ ...options, preferCSSPageSize: true }));
-        notify(t('PDF 저장 완료: {path}', { path: target })); printWindow.destroy();
-      } else {
-        const folder = await fs.mkdtemp(path.join(app.getPath('temp'), 'markdoc-print-'));
-        const file = path.join(folder, 'Markdoc.pdf');
-        await fs.writeFile(file, await printWindow.webContents.printToPDF({ ...options, preferCSSPageSize: true }));
-        printWindow.destroy();
-        const error = await shell.openPath(file);
-        if (error) throw new Error(t('PDF 인쇄 앱을 열 수 없습니다: {message}', { message: error }));
-        notify(t('기본 PDF 앱에서 문서를 확인한 뒤 인쇄하세요.'));
-      }
-    } catch (error) { printWindow.destroy(); throw error; }
+    target.webContents.session.setPermissionRequestHandler((contents, permission, callback, details) => {
+      callback(permission === 'local-fonts' && details.isMainFrame && editors.has(BrowserWindow.fromWebContents(contents)));
+    });
   }
   function isMain(event) {
     return window && event.sender === window.webContents && event.senderFrame === window.webContents.mainFrame;
-  }
-  function typographyCSS(type) {
-    return `.markdown-body{font-size:${type.body}pt;line-height:${type.lineHeight}}` +
-      [1, 2, 3, 4, 5, 6].map(level => `.markdown-body h${level}{font-size:${type['h' + level]}pt;line-height:${type.lineHeight}}`).join('');
   }
   async function explorerPath(candidate) {
     const root = await fs.realpath(prefs.explorerRoot || (app.isPackaged ? app.getPath('documents') : ROOT));
@@ -243,7 +201,8 @@ async function createWindow(input, recovery) {
     return target;
   }
   const window = new BrowserWindow({ width: 1100, height: 800, minWidth: 560, minHeight: 360, backgroundColor: prefs.dark ? '#121212' : '#F5F5F5', icon: path.join(ROOT, 'data', 'icon.ico'), show: false,
-      webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false, backgroundThrottling: false } });
+      webPreferences: { preload: path.join(__dirname, 'preload.cjs'), additionalArguments: prefs.dark ? ['--markdoc-dark'] : [],
+        contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false, backgroundThrottling: false } });
   const ipcMain = window.webContents.ipc;
   editors.set(window, () => {
     window.webContents.send('preferences:update', prefs);
@@ -275,6 +234,25 @@ async function createWindow(input, recovery) {
   });
   ipcMain.handle('document:action', (event, name, payload) => {
     if (!isMain(event)) throw new Error(t('잘못된 요청입니다.'));
+    if (['save-theme', 'load-theme', 'pick-icon'].includes(name)) return themeAction(window, name, payload, t, prefs.typography);
+    if (name === 'preview-pdf') {
+      const id = ++previewId;
+      preview = null;
+      return generatePDF(payload, prefs, t, secureWindow).then(pdf => {
+        if (id !== previewId) return null;
+        preview = { id, pdf };
+        return preview;
+      });
+    }
+    if (name === 'close-preview') {
+      previewId++;
+      preview = null;
+      return;
+    }
+    if (name === 'pdf' || name === 'print') {
+      if (!preview || payload?.id !== preview.id) throw new Error(t('미리보기를 다시 열어 주세요.'));
+      return outputPDF(window, name, preview.pdf, document.path, t, notify);
+    }
     if (name === 'file-command') {
       const label = { new: '새 창', 'open-window': '새 창에서 열기…', open: '열기…', save: '저장', 'save-as': '다른 이름으로 저장…', print: '인쇄…' }[payload?.name];
       if (!label) throw new Error(t('지원하지 않는 명령입니다.'));
@@ -294,7 +272,6 @@ async function createWindow(input, recovery) {
     })();
     if (name === 'set-preferences') {
       for (const key of ['dark', 'autosave', 'autoArrow']) if (typeof payload?.[key] === 'boolean') prefs[key] = payload[key];
-      if (payload?.paper) prefs.paper = payload.paper;
       if (payload?.typography) prefs.typography = payload.typography;
       if (typeof payload?.explorerVisible === 'boolean') prefs.explorerVisible = payload.explorerVisible;
       if (payload?.language) prefs.language = payload.language;
@@ -315,7 +292,6 @@ async function createWindow(input, recovery) {
         if (!/\.(md|markdown)$/i.test(file)) throw new Error(t('.md 파일만 열 수 있습니다.'));
         return open(file, payload.newWindow === true);
       }
-      if (['pdf', 'print'].includes(name)) return printDocument(name, payload?.html);
       if (name === 'relative-image') {
         if (!document.path) throw new Error(t('상대경로를 사용하려면 먼저 문서를 저장하세요.'));
         const relative = typeof payload?.path === 'string' ? payload.path.trim().replaceAll('\\', '/') : '';
@@ -343,7 +319,6 @@ async function createWindow(input, recovery) {
     enqueue(async () => {
       if (!await confirmChanges()) return;
       await persist(); await fs.rm(recoveryPath, { force: true });
-      for (const printWindow of printWindows) printWindow.destroy();
       closing = true; window.destroy();
     }).catch(() => {});
   });

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' file: data:; img-src 'self' file: https: data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' file: data:; img-src 'self' file: https: data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
   <title>Markdoc</title>
 </head>
 <body>
@@ -28,7 +28,7 @@
     <button data-action="blockquote" data-icon="quote" aria-label="인용" title="인용"></button>
     <button data-action="horizontalRule" data-icon="horizontalrule" aria-label="구분선" title="구분선"></button>
     <button data-action="link" data-icon="link" aria-label="링크" title="링크"></button>
-    <label class="icon-select" data-icon="paper" title="용지"><select id="paper" aria-label="용지"><option>A4</option><option>Letter</option><option value="none">용지 없음</option></select></label>
+    <button data-action="pdf" data-icon="export" aria-label="PDF로 저장…" title="PDF로 저장…"></button>
     <button data-action="typography" data-icon="font" aria-label="글자 크기·행간" title="글자 크기·행간"></button>
   </header>
   <div id="search-bar" role="search" hidden>
@@ -41,15 +41,55 @@
       <div class="explorer-actions"><button id="choose-folder">폴더 열기</button><button id="refresh-files">새로고침</button></div>
       <div id="folder-name"></div><div id="file-tree" role="tree"></div>
     </aside>
-    <section id="document-viewport" aria-label="페이지 문서 편집창">
-      <div id="page-stack"><div id="page-sheets" aria-hidden="true"></div><div id="document-surface"><div id="editor"></div></div><div id="page-masks" aria-hidden="true"></div></div>
+    <section id="document-viewport" aria-label="문서 편집창">
+      <div id="document-surface"><div id="editor"></div></div>
     </section>
   </main>
-  <footer><span id="status" role="status">준비</span><span id="statistics" aria-live="polite">글자 0 (공백 포함) · 단어 0 · 1쪽</span></footer>
+  <footer><span id="status" role="status">준비</span><span id="statistics" aria-live="polite">글자 0 (공백 포함) · 단어 0</span></footer>
   <dialog id="typography-dialog"><form method="dialog"><h2>글자 크기 및 행간</h2><div id="typography-fields"></div><p>글자 크기는 pt 단위입니다. 문서 전체와 인쇄에 함께 적용합니다.</p><div class="dialog-actions"><button value="cancel" formnovalidate>취소</button><button value="apply">적용</button></div></form></dialog>
   <dialog id="table-dialog"><form method="dialog"><h2>표 삽입</h2><label>행 <input id="table-rows" type="number" value="3" min="1" max="50" required></label><label>열 <input id="table-cols" type="number" value="3" min="1" max="12" required></label><div class="dialog-actions"><button value="cancel" formnovalidate>취소</button><button value="insert">삽입</button></div></form></dialog>
   <dialog id="image-dialog"><form method="dialog"><h2>이미지 삽입</h2><button value="absolute" formnovalidate>절대경로로 파일 선택…</button><p>또는 문서 위치를 기준으로 상대경로를 입력하세요.</p><label for="image-relative">상대경로</label><input id="image-relative" type="text" placeholder="./images/photo.png" required><p>상대경로를 사용하려면 먼저 문서를 저장하세요. 입력한 경로는 저장 시 유지됩니다.</p><div class="dialog-actions"><button value="cancel" formnovalidate>취소</button><button value="relative">상대경로로 삽입</button></div></form></dialog>
   <dialog id="link-dialog"><form method="dialog"><h2>링크</h2><label>주소 <input id="link-url" type="url" placeholder="https://example.com" required></label><div class="dialog-actions"><button value="cancel" formnovalidate>취소</button><button value="insert">적용</button></div></form></dialog>
+  <dialog id="print-dialog" aria-labelledby="print-title">
+    <header>
+      <h2 id="print-title"></h2>
+      <label>인쇄 용지 <select id="print-paper"><option>A4</option><option>Letter</option></select></label>
+    </header>
+    <div class="print-body">
+      <section class="preview">
+        <div id="preview-viewport"><div id="preview-sheet"></div></div>
+        <nav>
+          <button id="preview-prev" aria-label="이전">‹</button>
+          <span id="preview-count" aria-live="polite"></span>
+          <button id="preview-next" aria-label="다음">›</button>
+          <select id="preview-zoom" aria-label="확대 비율">
+            <option value="fit">한 쪽 보기</option><option value="width">폭 맞춤</option>
+            <option>100%</option><option>150%</option><option>200%</option>
+          </select>
+        </nav>
+      </section>
+      <section class="print-options">
+        <div class="theme-header"><h3>인쇄 테마</h3><button id="theme-reset">기본값 적용</button></div>
+        <div class="body-style">
+          <label for="print-body-font">본문 글꼴</label><select id="print-body-font"></select>
+          <label for="print-body-color">글자색</label><input id="print-body-color" type="color">
+          <div class="body-metrics">
+            <label>본문 크기 (pt) <input id="print-body-size" type="number" min="8" max="72" step="0.5" required></label>
+            <label>본문 행간 (배) <input id="print-body-line-height" type="number" min="1" max="3" step="0.05" required></label>
+          </div>
+        </div>
+        <div class="heading-row heading-labels"><span>제목</span><span>글꼴</span><span>크기 (pt)</span><span>색상</span><span>아이콘</span></div>
+        <div id="print-headings"></div>
+        <div class="theme-files"><button id="theme-load">테마 불러오기…</button><button id="theme-save">테마 저장…</button></div>
+        <p>.mdtheme 파일에 본문과 제목 스타일, 아이콘 이미지가 함께 저장됩니다.</p>
+        <p id="theme-status" role="status"></p>
+      </section>
+    </div>
+    <div class="print-actions">
+      <span id="preview-status" role="status"></span>
+      <button id="print-cancel">취소</button><button id="print-confirm" disabled></button>
+    </div>
+  </dialog>
   <script type="module" src="/src/renderer.js"></script>
   <dialog id="math-dialog" aria-labelledby="math-title"><form method="dialog">
     <h2 id="math-title">수식 입력기</h2>

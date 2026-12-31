@@ -81,6 +81,7 @@ test('equation palette, validation, editing and Markdown round trip', { timeout:
       dialog.showSaveDialog = async () => ({ canceled: false, filePath: file });
       Menu.getApplicationMenu().items[0].submenu.items.find(item => item.label === 'PDF로 저장…').click();
     }, pdf);
+    await page.click('#print-confirm');
     await expect.poll(() => fs.readFile(pdf).then(buffer => buffer.toString('latin1')).catch(() => ''), { timeout: 15000 }).toContain('KaTeX');
   } finally { if (app) await app.close(); await fs.rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });

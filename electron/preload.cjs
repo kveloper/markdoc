@@ -1,4 +1,11 @@
 const { contextBridge, ipcRenderer } = require('electron');
+// Paint the saved paper color before the editor requests the document over IPC.
+if (process.argv.includes('--markdoc-dark')) {
+  document.addEventListener('readystatechange', () => {
+    document.documentElement.dataset.theme ??= 'dark';
+  }, { once: true });
+}
+
 contextBridge.exposeInMainWorld('markdoc', {
   onFlush: callback => ipcRenderer.on('document:flush', (_event, id) => { callback(); ipcRenderer.send('document:flushed', id); }),
   initial: () => ipcRenderer.invoke('document:initial'),

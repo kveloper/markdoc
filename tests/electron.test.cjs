@@ -7,7 +7,7 @@ const { _electron } = require('playwright');
 const { expect } = require('@playwright/test');
 const ROOT = path.resolve(__dirname, '..');
 
-test('WYSIWYG pages, Markdown roundtrip, explorer, counts, typography, image resizing, tables and PDF', { timeout: 120000 }, async () => {
+test('Continuous WYSIWYG, Markdown roundtrip, explorer, counts, typography, image resizing, tables and PDF', { timeout: 120000 }, async () => {
  const folder = await fs.mkdtemp(path.join(os.tmpdir(), 'markdoc-wysiwyg-'));
  const env = { ...process.env, MARKDOC_TEST_USER_DATA: path.join(folder,'settings'), MARKDOC_TEST_HIDDEN:'1' }; delete env.ELECTRON_RUN_AS_NODE;
  let app;
@@ -61,18 +61,12 @@ test('WYSIWYG pages, Markdown roundtrip, explorer, counts, typography, image res
   await expect.poll(()=>page.locator('.tiptap').evaluate(n=>getComputedStyle(n).fontSize)).toBe('18.6667px');
   const long=Array.from({length:28},(_,i)=>`문단 ${i+1}. `+'문서 페이지 자동 배치 테스트입니다. Hello world. '.repeat(5)).join('\n\n');
   await open('# 페이지 테스트\n\n'+long);
-  await expect.poll(()=>page.locator('.page-sheet').count()).toBeGreaterThan(2);
-  assert.ok(await page.locator('.page-break').count()>0);
-  const a4=await page.locator('.page-sheet').first().boundingBox();
-  await page.selectOption('#paper','Letter');await expect.poll(()=>page.locator('.page-sheet').first().evaluate(n=>n.getBoundingClientRect().height)).toBeLessThan(a4.height);
-  await page.selectOption('#paper', 'none');
+  await expect(page.locator('#paper')).toHaveCount(0);
   await expect(page.locator('.page-break')).toHaveCount(0);
   await expect(page.locator('.page-sheet')).toHaveCount(0);
   await expect(page.locator('.page-margin-mask')).toHaveCount(0);
-  assert.ok((await page.locator('#document-surface').boundingBox()).height > a4.height);
+  assert.ok((await page.locator('#document-surface').boundingBox()).height > 297 * 96 / 25.4);
   assert.equal(await page.locator('#document-surface').evaluate(n => getComputedStyle(n).backgroundColor), 'rgb(255, 255, 255)');
-  await page.selectOption('#paper', 'A4');
-  await expect.poll(() => page.locator('.page-sheet').count()).toBeGreaterThan(2);
   // Images are real document nodes, not a second preview.
   const png=await page.evaluate(()=>{const c=document.createElement('canvas');c.width=400;c.height=200;return c.toDataURL().split(',')[1];});
   const image=path.join(folder,'image.png');await fs.writeFile(image,Buffer.from(png,'base64'));
@@ -87,16 +81,11 @@ test('WYSIWYG pages, Markdown roundtrip, explorer, counts, typography, image res
   await page.locator('.tiptap').click();await page.keyboard.press('Control+End');await page.keyboard.press('ArrowDown');await page.keyboard.press('Enter');
   await click('table');await page.locator('#table-rows').fill('4');await page.locator('#table-cols').fill('3');await page.locator('#table-dialog button[value="insert"]').click();
   await expect(page.locator('.tiptap table')).toBeVisible();assert.equal(await page.locator('.tiptap tr').count(),4);
-  // An image/table near the end of a page must be moved as a unit.
   await open(Array.from({length:15},()=> '문장 한 줄').join('\n\n')+`\n\n<img src="${new URL('file:///'+image.replaceAll('\\','/')).href}" width="400" height="200" />\n\n| A | B |\n| --- | --- |\n| x | y |`);
-  await page.waitForTimeout(300);
-  const containment=await page.evaluate(()=>{
-   const root=document.querySelector('.tiptap').getBoundingClientRect();
-   const height=Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--page-height'));
-   const margin=Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--page-margin'));
-   return [...document.querySelectorAll('.tiptap .image-block,.tiptap table')].map(n=>{const r=n.getBoundingClientRect(),offset=r.top-root.top;let y=((offset%(height+24))+(height+24))%(height+24);if(y>height+23)y=0;return {tag:n.tagName,y,height:r.height,capacity:height-2*margin,fits:y+r.height<=height-2*margin+2,offset,breaks:[...document.querySelectorAll('.page-break')].map(b=>({height:b.style.height,top:b.getBoundingClientRect().top-root.top}))};});
-  });assert.deepEqual(errors,[]);assert.ok(containment.every(item=>item.fits),JSON.stringify(containment));
-  await menu('설정','다크 모드');assert.equal(await page.locator('.page-sheet').first().evaluate(n=>getComputedStyle(n).backgroundColor),'rgb(36, 36, 36)');
+  await expect(page.locator('.tiptap .image-block')).toBeVisible();
+  await expect(page.locator('.tiptap table')).toBeVisible();
+  await expect(page.locator('.tiptap .page-break')).toHaveCount(0);
+  await menu('설정','다크 모드');assert.equal(await page.locator('#document-surface').evaluate(n=>getComputedStyle(n).backgroundColor),'rgb(36, 36, 36)');
   assert.equal(await page.locator('.tiptap').evaluate(n=>getComputedStyle(n).color),'rgb(255, 255, 255)');
   await app.evaluate(({ app, shell, Menu }) => {
    global.markdocPrinted = null;
@@ -108,12 +97,14 @@ test('WYSIWYG pages, Markdown roundtrip, explorer, counts, typography, image res
      return original(options);
     };
    });
-   if (Menu.getApplicationMenu().items[0].submenu.items.some(item => item.label === '인쇄 미리보기')) throw new Error('Old preview menu remains');
+   if (Menu.getApplicationMenu().items[0].submenu.items.some(item => item.label === '인쇄 용지')) throw new Error('Old paper menu remains');
   });
   const pdf=path.join(folder,'result.pdf');await app.evaluate(({dialog},file)=>{dialog.showSaveDialog=async()=>({canceled:false,filePath:file});},pdf);
-  await menu('파일','PDF로 저장…');await expect.poll(async()=>fs.readFile(pdf).then(b=>b.subarray(0,4).toString()).catch(()=>''),{timeout:20000}).toBe('%PDF');
+  await menu('파일','PDF로 저장…');await page.click('#print-confirm');await expect.poll(async()=>fs.readFile(pdf).then(b=>b.subarray(0,4).toString()).catch(()=>''),{timeout:20000}).toBe('%PDF');
   assert.deepEqual(await app.evaluate(() => global.markdocPrintColors), {background:'rgb(255, 255, 255)',color:'rgb(0, 0, 0)'});
   await menu('파일','인쇄…');
+  await expect(page.locator('#print-title')).toHaveText('인쇄 미리보기');
+  await page.click('#print-confirm');
   await expect.poll(() => app.evaluate(() => global.markdocPrinted), {timeout:20000}).toBeTruthy();
   const printed = await app.evaluate(() => global.markdocPrinted);
   assert.equal((await fs.readFile(printed)).subarray(0,4).toString(), '%PDF');

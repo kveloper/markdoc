@@ -41,13 +41,13 @@ test('save/settings popups, automatic arrows, localization and continuous dark p
   await page.selectOption('#code-style', 'codeblock'); await clear();
   await page.keyboard.type('->'); await expect(text).toHaveText('→');
   await page.keyboard.press('Backspace'); await expect(text).toHaveText('->');
-  await page.selectOption('#paper', 'none');
+  await expect(page.locator('#paper')).toHaveCount(0);
   await page.evaluate(() => window.markdoc.action('set-preferences', { dark: true, language: 'en' }));
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   assert.equal(await page.locator('#document-surface').evaluate(n => getComputedStyle(n).backgroundColor), 'rgb(36, 36, 36)');
   assert.equal(await text.evaluate(n => getComputedStyle(n).color), 'rgb(255, 255, 255)');
   await expect(page.locator('#heading option').first()).toHaveText('Body');
-  await expect(page.locator('#paper option[value="none"]')).toHaveText('No paper');
+  await expect(page.locator('#print-paper')).toHaveValue('A4');
   await expect(page.locator('#code-style option[value="codeblock"]')).toHaveText('Code Block');
   const untranslated = await page.evaluate(() => {
    const issues = [];
@@ -70,7 +70,7 @@ test('save/settings popups, automatic arrows, localization and continuous dark p
   await page.evaluate(() => window.markdoc.action('set-preferences', { language: 'ko', autoArrow: false }));
   await expect(page.locator('#heading option').first()).toHaveText('본문');
   await expect(page.locator('#code-style option[value="codeblock"]')).toHaveText('코드 블록');
-  await expect(page.locator('#paper option[value="none"]')).toHaveText('용지 없음');
+  await expect(page.locator('#theme-reset')).toHaveText('기본값 적용');
   await expect.poll(async () => JSON.parse(await fs.readFile(path.join(folder, 'settings.json'), 'utf8')).autoArrow).toBe(false);
  } finally {
   if (app) await app.close();

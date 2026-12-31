@@ -7,7 +7,7 @@ import { EditorState } from '@tiptap/pm/state';
 import TurndownService from 'turndown';
 import { gfm } from 'turndown-plugin-gfm';
 import { renderMarkdown } from './markdown';
-import { createPagination, paperMetrics, PAGE_GAP } from './pagination';
+import { setupPrintDialog } from './print';
 import { resizableImage } from './image';
 import { MathFormula, setupMathDialog, renderFormula } from './math';
 import './style.css';
@@ -25,10 +25,10 @@ for (const control of document.querySelectorAll('#toolbar [data-icon]')) {
 }
 
 const api = window.markdoc;
-let prefs = { language: 'ko', paper: 'A4', autosave: true, autoArrow: true, explorerVisible: true, typography: { body: 12, h1: 26, h2: 22, h3: 19, h4: 17, h5: 15, h6: 13, lineHeight: 1.7 } };
+let prefs = { language: 'ko', autosave: true, autoArrow: true, explorerVisible: true, typography: { body: 12, h1: 26, h2: 22, h3: 19, h4: 17, h5: 15, h6: 13, lineHeight: 1.7 } };
 const t = (key, values = {}) => (translations[prefs.language]?.[key] || key).replace(/\{(\w+)\}/g, (match, name) => values[name] ?? match);
 const uiText = [], uiAttributes = [];
-for (const region of document.querySelectorAll('#menubar,#toolbar,#explorer,#typography-dialog,#table-dialog,#link-dialog,#image-dialog,#math-dialog')) {
+for (const region of document.querySelectorAll('#print-dialog,#toolbar,#explorer,#typography-dialog,#table-dialog,#link-dialog,#image-dialog,#math-dialog')) {
   const walker = document.createTreeWalker(region, NodeFilter.SHOW_TEXT);
   let node;
   while ((node = walker.nextNode())) {
@@ -50,7 +50,7 @@ function translateUI() {
   editor.view.dom.dispatchEvent(new Event('ui-language'));
 }
 let baseURL = new URL('../', location.href).href;
-let loading = false, received = false, hasEdits = false, pageCount = 1, explorerRoot, currentPath;
+let loading = false, received = false, hasEdits = false, explorerRoot, currentPath;
 const status = document.querySelector('#status');
 for (const button of document.querySelectorAll('[data-menu]')) {
   button.addEventListener('click', () => {
@@ -65,6 +65,7 @@ for (const button of document.querySelectorAll('[data-menu]')) {
   });
 }
 document.addEventListener('keydown', event => {
+  if (document.querySelector('#print-dialog').open) return;
   if ((event.ctrlKey || event.metaKey) && !event.altKey) {
     const key = event.key.toLowerCase();
     const name = event.shiftKey ? { s: 'save-as', o: 'open-window' }[key] : { n: 'new', o: 'open', p: 'print', s: 'save' }[key];
@@ -72,9 +73,6 @@ document.addEventListener('keydown', event => {
   }
   if (event.key === 'F10' && !event.shiftKey) { event.preventDefault(); document.querySelector('[data-menu="0"]').focus(); }
 });
-const surface = document.querySelector('#document-surface');
-const sheets = document.querySelector('#page-sheets');
-const pageMasks = document.querySelector('#page-masks');
 const turndown = new TurndownService({ headingStyle: 'atx', codeBlockStyle: 'fenced', emDelimiter: '*', bulletListMarker: '-' });
 turndown.use(gfm);
 turndown.addRule('strikethrough', { filter: ['del', 's', 'strike'], replacement: content => `~~${content}~~` });
@@ -100,7 +98,7 @@ turndown.addRule('image-dimensions', { filter: 'img', replacement: (_content, no
 turndown.addRule('tasks', { filter: node => node.nodeName === 'LI' && node.getAttribute('data-type') === 'taskItem', replacement: (content, node) => `- [${node.getAttribute('data-checked') === 'true' ? 'x' : ' '}] ${content.trim()}\n` });
 const markdown = () => turndown.turndown(editor.getHTML());
 
-let changeTimer, statisticsTimer, pendingChange = false;
+let changeTimer, pendingChange = false;
 function flushChanges() {
   clearTimeout(changeTimer);
   if (pendingChange) { api.changed(markdown()); pendingChange = false; }
@@ -112,43 +110,11 @@ function scheduleChanges() {
     flushChanges(); updateStatistics();
   }, 400);
 }
-function scheduleStatistics() {
-  clearTimeout(statisticsTimer);
-  statisticsTimer = setTimeout(updateStatistics, 400);
-}
 function updateStatistics() {
   const text = editor.state.doc.textBetween(0, editor.state.doc.content.size, '\n', '').replaceAll('\n', '');
   const characters = [...new Intl.Segmenter('ko', { granularity: 'grapheme' }).segment(text)].length;
   const words = [...new Intl.Segmenter('ko', { granularity: 'word' }).segment(editor.getText())].filter(part => part.isWordLike).length;
-  document.querySelector('#statistics').textContent = t('글자 {characters} (공백 포함) · 단어 {words} · {pages}쪽', { characters: characters.toLocaleString(), words: words.toLocaleString(), pages: pageCount.toLocaleString() });
-}
-function drawPages(count) {
-  pageCount = count;
-  const page = paperMetrics(prefs.paper);
-  if (prefs.paper === 'none') {
-    surface.style.minHeight = `${page.height}px`;
-    sheets.replaceChildren(); pageMasks.replaceChildren();
-    if (editor) scheduleStatistics();
-    return;
-  }
-  const height = count * page.height + (count - 1) * PAGE_GAP;
-  surface.style.minHeight = `${height}px`;
-  if (sheets.children.length !== count) sheets.replaceChildren(...Array.from({ length: count }, (_, index) => {
-    const sheet = document.createElement('div'); sheet.className = 'page-sheet';
-    const label = document.createElement('span'); label.className = 'page-number'; label.textContent = String(index + 1); sheet.append(label);
-    return sheet;
-  }));
-  [...sheets.children].forEach((sheet, index) => { sheet.style.top = `${index * (page.height + PAGE_GAP)}px`; });
-  // Paint only the non-content bands above the editor. A single logical quote
-  // or code node can span pages without its border/background joining sheets.
-  if (pageMasks.children.length !== count - 1) pageMasks.replaceChildren(...Array.from({ length: count - 1 }, () => {
-    const mask = document.createElement('div'); mask.className = 'page-margin-mask'; return mask;
-  }));
-  [...pageMasks.children].forEach((mask, index) => {
-    mask.style.top = `${(index + 1) * page.height + index * PAGE_GAP - page.margin}px`;
-    mask.style.height = `${page.margin * 2 + PAGE_GAP}px`;
-  });
-  if (editor) scheduleStatistics();
+  document.querySelector('#statistics').textContent = t('글자 {characters} (공백 포함) · 단어 {words}', { characters: characters.toLocaleString(), words: words.toLocaleString() });
 }
 const editor = new Editor({
   element: document.querySelector('#editor'),
@@ -175,7 +141,7 @@ const editor = new Editor({
       },
     }),
     TableKit.configure({ table: { resizable: false } }), TaskList, TaskItem.configure({ nested: true }),
-    resizableImage(() => prefs.paper, t), createPagination(() => paperMetrics(prefs.paper), drawPages),
+    resizableImage(t),
   ],
   content: '',
   editorProps: {
@@ -200,7 +166,7 @@ const mathDialog = setupMathDialog(editor, modal, t);
 setupSearch(editor, t);
 setInterval(() => { if (prefs.autosave && hasEdits && !editor.view.composing) api.autosave(markdown()); }, 30000);
 
-function paginate() { editor.view.dom.dispatchEvent(new Event('paginate')); }
+const showPrintDialog = setupPrintDialog(api, t);
 function applyPreferences(next) {
   const languageChanged = prefs.language !== next.language;
   prefs = next;
@@ -209,13 +175,9 @@ function applyPreferences(next) {
   if (languageChanged) status.textContent = currentPath || t('새 문서 · Ctrl+S로 저장');
   document.documentElement.dataset.theme = next.dark ? 'dark' : 'light';
   document.querySelector('#explorer').hidden = !next.explorerVisible;
-  document.querySelector('#paper').value = next.paper;
-  document.documentElement.dataset.paper = next.paper;
-  const page = paperMetrics(next.paper);
-  for (const [name, value] of Object.entries({ 'page-width': page.width, 'page-height': page.height, 'page-margin': page.margin })) document.documentElement.style.setProperty('--' + name, `${value}px`);
   for (const [name, value] of Object.entries(next.typography)) document.documentElement.style.setProperty('--' + name, name === 'lineHeight' ? String(value) : `${value}pt`);
   updateToolbar();
-  drawPages(pageCount); editor.view.dom.dispatchEvent(new Event('page-metrics')); paginate();
+  if (languageChanged) updateStatistics();
 }
 async function loadDocument(data) {
   currentPath = data.path;
@@ -268,6 +230,7 @@ async function typographyDialog() {
   }
 }
 async function command(name) {
+  if (document.querySelector('#print-dialog').open) return;
   try {
     if (/^h[1-6]$/.test(name)) editor.chain().focus().toggleHeading({ level: Number(name[1]) }).run();
     else if (name === 'paragraph') editor.chain().focus().setParagraph().run();
@@ -298,8 +261,8 @@ async function command(name) {
       for (const formula of copy.querySelectorAll('.math-formula')) {
         try { renderFormula(formula, formula.dataset.tex, formula.dataset.display !== 'false'); } catch { formula.textContent = formula.dataset.tex; }
       }
-      copy.querySelectorAll('.page-break,.image-resize-handle').forEach(node => node.remove());
-      await api.action(name, { html: copy.innerHTML });
+      copy.querySelectorAll('.image-resize-handle').forEach(node => node.remove());
+      showPrintDialog(name, copy.innerHTML, prefs.typography);
     }
     updateToolbar();
   } catch (error) { status.textContent = t('오류: {message}', { message: error.message }); }
@@ -308,7 +271,6 @@ document.querySelector('#toolbar').addEventListener('mousedown', event => { if (
 document.querySelector('#toolbar').addEventListener('click', event => { const button = event.target.closest('[data-action]'); if (button) command(button.dataset.action); });
 document.querySelector('#heading').addEventListener('change', event => command(event.target.value));
 document.querySelector('#code-style').addEventListener('change', event => command(event.target.value));
-document.querySelector('#paper').addEventListener('change', event => api.action('set-preferences', { paper: event.target.value }));
 
 async function listDirectory(target, container) {
   const result = await api.action('list-directory', target ? { path: target } : {});
@@ -349,4 +311,3 @@ document.querySelector('#refresh-files').addEventListener('click', () => refresh
 api.onDocument(data => { received = true; loadDocument(data); });
 api.onPreferences(applyPreferences); api.onStatus(message => { status.textContent = message; }); api.onCommand(({ name }) => command(name));
 api.initial().then(data => { if (!received) loadDocument(data); refreshFiles(data.preferences.explorerRoot); });
-document.fonts.ready.then(paginate);

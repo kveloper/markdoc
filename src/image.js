@@ -1,7 +1,6 @@
 import Image from '@tiptap/extension-image';
-import { paperMetrics } from './pagination';
 
-export function resizableImage(getPaper, translate = value => value) {
+export function resizableImage(translate = value => value) {
   return Image.extend({
     addAttributes() {
       return {
@@ -22,22 +21,12 @@ export function resizableImage(getPaper, translate = value => value) {
         const translateHandle = () => { handle.title = translate('드래그해서 크기 조절 (비율 유지)'); handle.setAttribute('aria-label', handle.title); };
         translateHandle();
         dom.append(image, handle);
-        const limit = () => {
-          const page = paperMetrics(getPaper());
-          const ratio = image.naturalWidth / image.naturalHeight || 1;
-          return Math.min(page.width - page.margin * 2, (page.continuous ? Infinity : page.height - page.margin * 2 - 12) * ratio);
-        };
         const render = () => {
           if (image.getAttribute('src') !== current.attrs.src) image.src = current.attrs.src;
           image.alt = current.attrs.alt || '';
           const width = current.attrs.width;
           dom.style.width = width ? (/^\d+(\.\d+)?%$/.test(String(width)) ? width : `${parseFloat(width)}px`) : '100%';
-          dom.style.maxWidth = `${limit()}px`;
-          image.style.maxHeight = paperMetrics(getPaper()).continuous ? 'none' : `${paperMetrics(getPaper()).height - paperMetrics(getPaper()).margin * 2 - 12}px`;
         };
-        const loaded = () => { render(); editor.view.dom.dispatchEvent(new Event('paginate')); };
-        image.addEventListener('load', loaded); image.addEventListener('error', loaded);
-        editor.view.dom.addEventListener('page-metrics', loaded);
         editor.view.dom.addEventListener('ui-language', translateHandle);
         handle.addEventListener('pointerdown', event => {
           event.preventDefault(); event.stopPropagation();
@@ -49,9 +38,8 @@ export function resizableImage(getPaper, translate = value => value) {
           const move = pointer => {
             const dx = pointer.clientX - x, dy = pointer.clientY - y;
             const delta = (dx + dy / ratio) / (1 + 1 / (ratio * ratio));
-            width = Math.max(32, Math.min(limit(), original + delta));
+            width = Math.max(32, Math.min(dom.parentElement.clientWidth, original + delta));
             dom.style.width = `${width}px`;
-            editor.view.dom.dispatchEvent(new Event('paginate'));
           };
           const end = () => {
             handle.removeEventListener('pointermove', move); handle.removeEventListener('pointerup', end); handle.removeEventListener('pointercancel', end);
@@ -67,7 +55,7 @@ export function resizableImage(getPaper, translate = value => value) {
           selectNode() { dom.classList.add('selected'); }, deselectNode() { dom.classList.remove('selected'); },
           stopEvent(event) { return event.target === handle; },
           ignoreMutation() { return true; },
-          destroy() { image.removeEventListener('load', loaded); image.removeEventListener('error', loaded); editor.view.dom.removeEventListener('page-metrics', loaded); editor.view.dom.removeEventListener('ui-language', translateHandle); },
+          destroy() { editor.view.dom.removeEventListener('ui-language', translateHandle); },
         };
       };
     },

@@ -12,7 +12,7 @@ pre, blockquote { -webkit-box-decoration-break:clone; box-decoration-break:clone
 code { background: #EEEEEE; }
 img { display:block; max-width: 100%; height: auto; }
 figure { margin:0 0 10px; max-width:100%;break-inside:avoid; }
-a { color: #000000; }
+a { color: inherit; }
 blockquote { border-left: 3px solid #AAAAAA; margin-left: 0; padding-left: 16px; }
 table { border-collapse: collapse; table-layout:fixed;width:100%; max-width: 100%;break-inside:avoid; }
 .tableWrapper { break-inside:avoid; }
@@ -22,5 +22,4 @@ ul[data-type=taskList] {list-style:none;padding-left:0}
 li[data-type=taskItem] {display:flex;gap:8px}li[data-type=taskItem]>div{flex:1}
 hr { border: 0; border-top: 1px solid #CCCCCC; }
 .math-formula{white-space:normal}.math-formula[data-display=true]{display:block;break-inside:avoid}
-@media screen { body { padding: 28px; max-width: 210mm; margin: auto; } }
 @media print { * { print-color-adjust: exact; } }
