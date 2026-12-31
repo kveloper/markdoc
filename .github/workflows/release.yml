@@ -1,20 +1,18 @@
 name: Publish Windows 11 x64 release
 
 on:
-  push:
-    branches: ['**']
+  workflow_dispatch:
 
 permissions:
   contents: write
 
-# Read the tags only after the preceding push has finished publishing.
+# Let each release finish before the next run reads the version tags.
 concurrency:
   group: markdoc-windows-release
   queue: max
 
 jobs:
   release:
-    if: ${{ !github.event.deleted }}
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v6
@@ -32,7 +30,7 @@ jobs:
             $notes = gh api --paginate "repos/$env:GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.draft == false) | .body'
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
             if ($notes -contains "<!-- run:$env:GITHUB_RUN_ID -->") {
-              Write-Host "Already published this push."
+              Write-Host "This workflow run already published a release."
               exit 0
             }
           }
@@ -60,7 +58,7 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           npm run dist:release -- --config.extraMetadata.version=1.0.${{ steps.version.outputs.number }}
 
-      - name: Publish both assets for the pushed commit
+      - name: Publish both assets for the selected commit
         if: steps.version.outputs.number
         shell: pwsh
         env:

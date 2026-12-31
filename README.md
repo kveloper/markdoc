@@ -26,9 +26,9 @@ Choose a body font, text color, size (8–72 pt) and line spacing (1–3×). Eac
 
 Download the portable EXE or MSI installer from [Releases](https://github.com/kveloper/markdoc/releases/latest).
 
-Each branch push publishes a release for the pushed commit. Tag pushes and branch deletions are ignored. The workflow takes the highest numeric `vN` tag and adds one. After `v6`, the next release is **Version 7** (`v7`) with application version `1.0.7`.
+Pushes do not publish releases. To publish, open **Actions → Publish Windows 11 x64 release → Run workflow** on GitHub, select the branch, and click **Run workflow**. The workflow increments the highest numeric `vN` tag and publishes the MSI installer and portable EXE together for the selected commit.
 
-To build both files locally without publishing, run `npm ci` and then `npm run dist:release -- --config.extraMetadata.version=1.0.7`. The files are written to `release/`.
+For a local build, run `npm ci` and then `npm run dist` to create the MSI installer and unpacked app in `release/`. To include a portable EXE locally, use `npm run dist:release` instead. Both commands leave GitHub releases unchanged.
 
 # Font License
 
